@@ -85,11 +85,25 @@ class Pages(unittest.TestCase):
                 p = Path(tmp) / expected_name(d)
                 p.parent.mkdir(exist_ok=True)
                 p.write_text(json.dumps(d))
-            return Site(load_submissions(tmp), RELEASES, NOW, "https://example.test/r")
+            return Site(load_submissions(tmp), RELEASES, NOW, "https://example.test/r", 1234)
 
     def test_empty(self):
         for page in (self.site().index(), self.site().history()):
             self.assertIn("No results have been submitted yet", page)
+
+    def test_guide(self):
+        old = submission("example-a", AT, RELEASES[0], 1)
+        new = submission("example-b", AT, RELEASES[-1], 1)
+        page = self.site(old, new).index()
+        self.assertIn("1 of 2 engines have run its tests", page)
+        self.assertIn("older release: example-a.", " ".join(page.split()))
+        for page, text in ((self.site(new).index(), "Every engine’s latest run"), (self.site().index(), "no runs to compare")):
+            self.assertIn(text, page)
+            self.assertIn("1,234 test files", page)
+            for anchor in ("read", "fresh", "join"):
+                self.assertIn(f'href="#{anchor}"', page)
+                self.assertIn(f'id="{anchor}"', page)
+            self.assertIn("template=propose-engine.yml", page)
 
     def test_score_and_escaping(self):
         d = submission("example-a", AT, RELEASES[-1], 1)

@@ -1,0 +1,45 @@
+name: Propose an engine
+description: Ask for a PHP engine to be included in the Accord results
+title: "Engine: "
+body:
+  - type: input
+    id: repository
+    attributes:
+      label: Source repository
+      placeholder: https://github.com/...
+    validations:
+      required: true
+  - type: input
+    id: licence
+    attributes:
+      label: Licence
+      description: It must be approved by the OSI.
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: Your role
+      options:
+        - I maintain this engine
+        - I contribute to it
+        - I would like to see it included
+    validations:
+      required: true
+  - type: textarea
+    id: run
+    attributes:
+      label: How to build and run it
+      description: A link to the build instructions or a container image, and the command that runs a PHP file.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PHP version it targets
+      placeholder: "8.6"
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: For example, known limits, or results you already have from PHP's test suite.

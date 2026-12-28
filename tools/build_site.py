@@ -1,11 +1,11 @@
-"""Build the dashboard: index.html (current matrix) and history.html."""
+"""Build the dashboard: index.html (guide and current matrix) and history.html."""
 import argparse
 import math
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
 
-from common import EXCLUDED, SUBMISSIONS, corpus_lag, fetch_releases, load_submissions, newest_release
+from common import EXCLUDED, PHP_SRC, SUBMISSIONS, corpus_lag, count_tests, fetch_releases, load_submissions, newest_release
 
 CSS = """
 :root{color-scheme:light dark;--bg:light-dark(#fff,#191919);--ink:light-dark(#191919,#efefef);
@@ -18,7 +18,7 @@ nav strong{font-size:20px;margin-right:auto}
 a{color:inherit;text-underline-offset:3px}a:hover{color:var(--data)}a:focus-visible{outline:2px solid var(--data);outline-offset:2px}
 nav a[aria-current]{font-weight:650;text-decoration:none}
 h1{font-size:32px;line-height:1.15;margin:32px 0 8px}h2{font-size:21px;margin:40px 0 8px}h3{font-size:16px;margin:0}
-p{max-width:70ch;margin:8px 0}.soft,caption{color:var(--soft)}
+p{max-width:70ch;margin:8px 0}ul,ol{max-width:70ch;margin:8px 0;padding-left:22px}li{margin:6px 0}b{font-weight:650}.soft,caption{color:var(--soft)}
 .notice{border:1px solid var(--ink);padding:10px 14px;max-width:none;font-weight:650}
 .scroll{overflow-x:auto;margin-top:12px}
 table{border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:15px}
@@ -57,7 +57,8 @@ def table(head, rows, cls=""):
 
 
 class Site:
-    def __init__(self, subs, releases, now, repo_url, notice=""):
+    def __init__(self, subs, releases, now, repo_url, test_count, notice=""):
+        self.test_count = test_count
         self.subs, self.releases, self.now = subs, releases, now
         self.repo_url, self.notice = repo_url.rstrip("/"), notice
         self.engines = {}
@@ -71,7 +72,7 @@ class Site:
     def page(self, here, title, body):
         nav = "".join(
             f'<a href="{href}"{" aria-current=page" if href == here else ""}>{name}</a>'
-            for href, name in (("index.html", "Current"), ("history.html", "History")))
+            for href, name in (("index.html", "Home"), ("history.html", "History")))
         notice = f'<p class="notice">{escape(self.notice)}</p>' if self.notice else ""
         newest = newest_release(self.releases, self.now)
         return f"""<!DOCTYPE html>
@@ -102,7 +103,7 @@ Engines are listed alphabetically. Accord publishes data and does not rank engin
 
     def index(self):
         if not self.current:
-            return self.page("index.html", "Current results", self.empty())
+            return self.page("index.html", "PHP engines, one set of tests", self.guide(self.empty(), ""))
         summary = []
         for s in self.current:
             p, t = s.score
@@ -120,16 +121,67 @@ Engines are listed alphabetically. Accord publishes data and does not rank engin
                 p, t = s.areas.get(a, (0, 0))
                 row.append(self.link(s, pct(p, t)) + f"<small>{p:,}/{t:,}</small>" if t else "–")
             matrix.append(row)
-        body = ("<p>The latest submission of each engine. The score is the share of scored tests that pass. Scored tests "
-                "are those classified as normative or disputed, and those not classified yet. Every scored test counts, "
-                "including skipped and unsupported ones.</p>"
-                + table(["Engine", "Score", "Passed", "php-src", "Behind newest release", "Scored but unclassified",
-                         "Zend artifact, not scored", "Implementation-defined, not scored",
-                         "Scored tests not passed"], summary, "summary")
-                + "<h2>By area</h2><p>Scored tests only. Each cell links to the run’s full JSON.</p>"
-                + table(["Area", *(escape(s.engine) for s in self.current)], matrix)
-                + self.refs(self.current))
-        return self.page("index.html", "Current results", body)
+        latest = ("<p>The latest submission of each engine.</p>"
+                  + table(["Engine", "Score", "Passed", "php-src", "Behind newest release", "Scored but unclassified",
+                           "Zend artifact, not scored", "Implementation-defined, not scored",
+                           "Scored tests not passed"], summary, "summary"))
+        detail = ("<h2>By area</h2><p>Scored tests only. Each cell links to the run’s full JSON.</p>"
+                  + table(["Area", *(escape(s.engine) for s in self.current)], matrix)
+                  + self.refs(self.current))
+        return self.page("index.html", "PHP engines, one set of tests", self.guide(latest, detail))
+
+    def guide(self, latest, detail):
+        """The home page: results first, then how to read, trust and join them."""
+        return f"""<p>Accord runs PHP’s own test suite against different PHP engines and publishes what passes. Every engine
+gets the same tests and the same rules, including Zend, the engine behind php.net’s PHP.</p>
+<p>New here? <a href="#read">How to read the results</a> · <a href="#fresh">Are the tests up to date?</a> ·
+<a href="#join">Add your engine</a></p>
+<h2 id="results">Current results</h2>
+{latest}
+<h2 id="read">How to read the results</h2>
+<ul>
+<li><b>Score</b> is the share of scored tests that pass. Skipped and unsupported tests stay in the total, so skipping
+tests never raises a score.</li>
+<li><b>Some tests are shown but not scored.</b> They check Zend’s internals, such as exact memory use, or behaviour PHP
+leaves open. Tests nobody has classified yet are scored and also counted separately.</li>
+<li><b>Behind newest release</b> says how old the tests in a run are. Compare two engines only when they ran the same
+php-src release.</li>
+<li><b>Every score links to its data</b>: each test, its outcome, and the difference from the expected output when it
+failed.</li>
+<li><b><a href="history.html">History</a></b> shows how each engine changes over time.</li>
+</ul>
+<h2 id="fresh">Are the tests up to date with PHP?</h2>
+{self.freshness()}
+<h2 id="join">Add your engine</h2>
+<p>Any PHP engine can take part if its source is public under an OSI-approved licence and others can reproduce its build.
+It does not need to pass a minimum number of tests.</p>
+<p><b>Today:</b> <a href="{escape(self.repo_url)}/issues/new?template=propose-engine.yml">propose your engine</a> on GitHub.
+The tool that runs the tests is still in development, so no engine can submit results yet.</p>
+<p><b>Once the tool is released:</b></p>
+<ol>
+<li>You add a short file that says where to get your engine and how to start it. Your team owns that file.</li>
+<li>Accord builds your engine and runs every test on the newest php-src release.</li>
+<li>You list the failures you already know about, so that only new ones raise an alarm.</li>
+<li>Your results appear on this page, and each later run adds to your history.</li>
+</ol>
+{detail}"""
+
+    def freshness(self):
+        newest = newest_release(self.releases, self.now)
+        behind = [s for s in self.current if corpus_lag(self.releases, s.php_src["tag"], self.now)[0]]
+        if not self.current:
+            state = "There are no runs to compare with it yet."
+        elif behind:
+            state = (f"{len(self.current) - len(behind)} of {len(self.current)} engines have run its tests. Still on an older "
+                     f"release: {', '.join(escape(s.engine) for s in behind)}.")
+        else:
+            state = "Every engine’s latest run used its tests."
+        return f"""<p>The newest PHP release is <a href="{PHP_SRC}/tree/{newest.tag}"><b>{newest.tag}</b></a>, tagged
+{newest.date:%Y-%m-%d}, with {self.test_count:,} test files. {state}</p>
+<p>Accord keeps no copy of the tests. Each run takes them from the newest php-src release the tool supports and records the
+exact commit. Submissions are rejected if that commit does not match the official release.</p>
+<p>This page looks for new PHP releases once a day. It last looked on {self.now:%Y-%m-%d at %H:%M} UTC. If that is more than
+two days ago, the daily check has stopped and the comparison above may be out of date.</p>"""
 
     def chart(self, name, points, top, unit):
         """One engine, one measure. All charts of a measure share both scales."""
@@ -187,8 +239,9 @@ def main():
     ap.add_argument("--repo-url", required=True)
     ap.add_argument("--notice", default="", help="banner for previews, such as 'Synthetic data'")
     args = ap.parse_args()
-    site = Site(load_submissions(args.submissions), fetch_releases(), datetime.now(timezone.utc),
-                args.repo_url, args.notice)
+    now, releases = datetime.now(timezone.utc), fetch_releases()
+    site = Site(load_submissions(args.submissions), releases, now, args.repo_url,
+                count_tests(newest_release(releases, now).tag), args.notice)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "index.html").write_text(site.index())
     (args.out / "history.html").write_text(site.history())
