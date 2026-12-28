@@ -44,6 +44,16 @@ def fetch_releases():
     return sorted(releases)
 
 
+def count_tests(tag):
+    """Number of .phpt files in a php-src release."""
+    with tempfile.TemporaryDirectory() as tmp:
+        def git(*args):
+            return subprocess.run(["git", "-C", tmp, *args], check=True, text=True, stdout=subprocess.PIPE).stdout
+        git("init", "-q")
+        git("fetch", "-q", "--depth=1", "--filter=blob:none", PHP_SRC, f"refs/tags/{tag}")
+        return sum(name.endswith(".phpt") for name in git("ls-tree", "-r", "--name-only", "FETCH_HEAD").splitlines())
+
+
 def newest_release(releases, at):
     known = [r for r in releases if r.date <= at]
     return max(known) if known else None

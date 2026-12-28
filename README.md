@@ -4,15 +4,34 @@ Results of running one PHP test corpus against many PHP engines, collected by th
 Accord conformance harness. The dashboard is published from this repository
 with GitHub Pages:
 
-- **Current** shows each engine's latest submission, by test area.
+- **Home** explains the project and shows each engine's latest submission, by test area.
 - **History** shows how each engine's score and its distance from the newest
   php-src release change over time.
 
+Site: https://accord-conformance.github.io/results/
+
 There are no submissions yet. The harness is still in development.
 
-## Submitting a run
+## Adding your engine
 
-Open a pull request that adds one file:
+Any PHP engine can take part if its source is public under an OSI-approved licence and
+its build is reproducible. There is no minimum score.
+
+Today you can [propose your engine](../../issues/new?template=propose-engine.yml).
+Results can only be submitted once the harness is released, because it produces them.
+
+## Are the tests up to date with PHP?
+
+This repository keeps no copy of the tests. Each run takes them from the newest php-src
+release the harness supports and records the tag and commit, which CI checks against php-src.
+The site is rebuilt daily and compares each engine's latest run with the newest release.
+The home page shows when it last looked. GitHub turns off scheduled workflows in a public
+repository after 60 days without activity; if that happens, enable the Pages workflow
+again in the Actions tab.
+
+## Submission format
+
+For harness output only. A submission is a pull request that adds one file:
 
     submissions/<engine>/<started_at>.json     e.g. 20261207T000000Z.json
 
