@@ -1,0 +1,109 @@
+import json
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / "tools")]
+
+from build_site import Site, pct  # noqa: E402
+from common import Release, area_of, corpus_lag, load_submissions, version_of  # noqa: E402
+from synthetic import submission  # noqa: E402
+from validate import check, expected_name  # noqa: E402
+
+
+def release(tag, day):
+    return Release(version_of(tag), tag, tag[-1] * 40, datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(days=day))
+
+
+# 8.5.2 is a maintenance release on the older branch, on the same day as 8.6.1.
+RELEASES = sorted([release("php-8.5.1", 0), release("php-8.6.0", 10), release("php-8.5.2", 40), release("php-8.6.1", 40)])
+NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
+AT = "2026-03-01T00:00:00Z"
+
+
+class Validate(unittest.TestCase):
+    def run_check(self, change=lambda d: None, tag="php-8.6.1", name=None):
+        data = submission("example-a", AT, next(r for r in RELEASES if r.tag == tag), .5)
+        change(data)
+        name = name or "example-a/20260301T000000Z.json"
+        return check(Path("/s") / name, data, RELEASES, Path("/s"), NOW)
+
+    def assertRejected(self, text, **kw):
+        errors, _ = self.run_check(**kw)
+        self.assertTrue(any(text in e for e in errors), errors)
+
+    def test_valid(self):
+        self.assertEqual(self.run_check(), ([], []))
+
+    def test_older_release_warns(self):
+        errors, warnings = self.run_check(tag="php-8.5.2")
+        self.assertEqual(errors, [])
+        self.assertIn("php-8.6.1 was the newest", warnings[0])
+
+    def test_rejections(self):
+        def php(**kw):
+            return lambda d: d["corpus"]["php-src"].update(kw)
+        fail = lambda d: next(r for r in d["results"] if r["status"] == "fail")  # noqa: E731
+        self.assertRejected("must be named", name="example-b/20260301T000000Z.json")
+        self.assertRejected("is commit", change=php(commit="a" * 40))
+        self.assertRejected("not a php-src release", change=php(tag="php-8.6.9"))
+        self.assertRejected("not released yet", change=php(resolved_at="2026-01-20T00:00:00Z"))
+        self.assertRejected("after started_at", change=php(resolved_at="2026-03-02T00:00:00Z"))
+        self.assertRejected("invalid time", change=php(resolved_at="2026-02-30T00:00:00Z"))
+        self.assertRejected("sorted", change=lambda d: d["results"].reverse())
+        self.assertRejected("sorted", change=lambda d: d["results"].insert(0, d["results"][0]))
+        self.assertRejected("8 KiB", change=lambda d: fail(d).update(diff="é" * 5000))
+        self.assertRejected("'diff' is a required", change=lambda d: fail(d).pop("diff"))
+        self.assertRejected("future", change=lambda d: d.update(started_at="2027-01-01T00:00:00Z"))
+        self.assertRejected("does not match", change=lambda d: d["engine"].update(name="../x"))
+
+
+class Numbers(unittest.TestCase):
+    def test_lag(self):
+        self.assertEqual(corpus_lag(RELEASES, "php-8.6.1", NOW), (0, 0))
+        self.assertEqual(corpus_lag(RELEASES, "php-8.5.1", NOW), (3, 40))
+        self.assertEqual(corpus_lag(RELEASES, "php-8.5.1", RELEASES[0].date + timedelta(days=11)), (1, 10))
+
+    def test_area(self):
+        for test, area in {"php-src:Zend/tests/add_001.phpt": "Zend/tests",
+                           "php-src:Zend/tests/closures/x/a.phpt": "Zend/tests/closures",
+                           "php-src:ext/standard/tests/array/a.phpt": "ext/standard",
+                           "community:filter/a.phpt": "community/filter"}.items():
+            self.assertEqual(area_of(test), area)
+
+    def test_pct_never_rounds_up_to_100(self):
+        self.assertEqual(pct(9999, 10000), "99.9%")
+
+
+class Pages(unittest.TestCase):
+    def site(self, *subs):
+        with tempfile.TemporaryDirectory() as tmp:
+            for d in subs:
+                p = Path(tmp) / expected_name(d)
+                p.parent.mkdir(exist_ok=True)
+                p.write_text(json.dumps(d))
+            return Site(load_submissions(tmp), RELEASES, NOW, "https://example.test/r")
+
+    def test_empty(self):
+        for page in (self.site().index(), self.site().history()):
+            self.assertIn("No results have been submitted yet", page)
+
+    def test_score_and_escaping(self):
+        d = submission("example-a", AT, RELEASES[-1], 1)
+        verdicts = ["normative", "disputed", "unclassified", "zend-artifact"]
+        statuses = ["pass", "fail", "skip", "pass"]
+        d["results"] = [dict(r, verdict=v, status=s) for r, v, s in zip(d["results"], verdicts, statuses)]
+        d["engine"]["version"] = "<script>alert(1)</script>"
+        site = self.site(d)
+        self.assertEqual(site.current[0].score, (1, 3))
+        for page in (site.index(), site.history()):
+            self.assertIn("33.3%", page)
+            self.assertNotIn("<script", page)
+            self.assertIn("raw/main/submissions/example-a/20260301T000000Z.json", page)
+
+
+if __name__ == "__main__":
+    unittest.main()
