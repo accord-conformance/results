@@ -9,6 +9,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "tools")]
 
 from build_site import Site, pct  # noqa: E402
+from collect import collect, summary  # noqa: E402
 from common import Release, area_of, corpus_lag, load_submissions, version_of  # noqa: E402
 from synthetic import submission  # noqa: E402
 from validate import check, expected_name  # noqa: E402
@@ -22,6 +23,30 @@ def release(tag, day):
 RELEASES = sorted([release("php-8.5.1", 0), release("php-8.6.0", 10), release("php-8.5.2", 40), release("php-8.6.1", 40)])
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 AT = "2026-03-01T00:00:00Z"
+
+
+class Collect(unittest.TestCase):
+    def test_adds_only_runs_with_new_refs(self):
+        def run(at, harness="a" * 40, tag="php-8.6.1"):
+            data = submission("example-a", at, next(r for r in RELEASES if r.tag == tag), .5)
+            data["harness"]["commit"] = harness
+            path = Path(tmp) / "run/accord-example-a/results.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(data))
+            return collect(Path(tmp) / "run", root)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "submissions"
+            added = run("2026-03-01T00:00:00Z", tag="php-8.6.0")
+            self.assertIsNone(added[0][1])
+            self.assertTrue(summary(added).endswith("| – |"))
+            self.assertEqual(run("2026-03-02T00:00:00Z", tag="php-8.6.0"), [])
+            self.assertEqual(len(run("2026-03-03T00:00:00Z")), 1)
+            self.assertEqual(run("2026-03-02T00:00:00Z", harness="b" * 40), [], "older than the latest")
+            added = run("2026-03-04T00:00:00Z", harness="b" * 40)
+            self.assertEqual(added[0][1].started_at, "2026-03-03T00:00:00Z")
+            names = [p.relative_to(root).as_posix() for p in sorted(root.rglob("*.json"))]
+            self.assertEqual(names, [f"example-a/2026030{d}T000000Z.json" for d in (1, 3, 4)])
 
 
 class Validate(unittest.TestCase):

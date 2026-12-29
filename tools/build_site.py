@@ -7,6 +7,8 @@ from pathlib import Path
 
 from common import EXCLUDED, PHP_SRC, SUBMISSIONS, corpus_lag, count_tests, fetch_releases, load_submissions, newest_release
 
+HARNESS = "https://github.com/accord-conformance/accord"
+
 CSS = """
 :root{color-scheme:light dark;--bg:light-dark(#fff,#191919);--ink:light-dark(#191919,#efefef);
 --soft:light-dark(#5c5c5c,#a8a8a8);--line:light-dark(#dedede,#3a3a3a);--data:light-dark(#257de0,#338ced)}
@@ -24,7 +26,7 @@ p{max-width:70ch;margin:8px 0}ul,ol{max-width:70ch;margin:8px 0;padding-left:22p
 table{border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:15px}
 th,td{padding:7px 14px 7px 0;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap;vertical-align:top}
 th:first-child,td:first-child{text-align:left}th{font-weight:650}tbody th{font-weight:400}
-thead th{white-space:normal;vertical-align:bottom}.summary td:last-child{white-space:normal;min-width:190px}
+thead th{white-space:normal;vertical-align:bottom}.summary td:last-child{white-space:normal;min-width:300px}
 footer{margin-top:40px}
 .left th,.left td{text-align:left}
 td small{color:var(--soft);font-size:13px;margin-left:6px}
@@ -142,6 +144,8 @@ gets the same tests and the same rules, including Zend, the engine behind php.ne
 <ul>
 <li><b>Score</b> is the share of scored tests that pass. Skipped and unsupported tests stay in the total, so skipping
 tests never raises a score.</li>
+<li><b>Even Zend does not reach 100%.</b> Some tests need an extension or a server that the test machine does not have,
+or a way of running PHP that Accord does not support yet. The last column of the table counts them.</li>
 <li><b>Some tests are shown but not scored.</b> They check Zend’s internals, such as exact memory use, or behaviour PHP
 leaves open. Tests nobody has classified yet are scored and also counted separately.</li>
 <li><b>Behind newest release</b> says how old the tests in a run are. Compare two engines only when they ran the same
@@ -156,13 +160,13 @@ failed.</li>
 <p>Any PHP engine can take part if its source is public under an OSI-approved licence and others can reproduce its build.
 It does not need to pass a minimum number of tests.</p>
 <p><b>Today:</b> <a href="{escape(self.repo_url)}/issues/new?template=propose-engine.yml">propose your engine</a> on GitHub.
-The tool that runs the tests is still in development, so no engine can submit results yet.</p>
-<p><b>Once the tool is released:</b></p>
+The tool that runs the tests is <a href="{HARNESS}">public</a>, and this is how an engine joins:</p>
 <ol>
 <li>You add a short file that says where to get your engine and how to start it. Your team owns that file.</li>
-<li>Accord builds your engine and runs every test on the newest php-src release.</li>
+<li>Every night, Accord builds your engine and runs every test on the newest php-src release.</li>
 <li>You list the failures you already know about, so that only new ones raise an alarm.</li>
-<li>Your results appear on this page, and each later run adds to your history.</li>
+<li>Your results appear on this page. A later run adds to your history when your engine, the tests or Accord
+changed.</li>
 </ol>
 {detail}"""
 
