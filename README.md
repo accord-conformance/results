@@ -10,15 +10,25 @@ with GitHub Pages:
 
 Site: https://accord-conformance.github.io/results/
 
-There are no submissions yet. The harness is still in development.
+The results come from the nightly run of [the harness](https://github.com/accord-conformance/accord).
 
 ## Adding your engine
 
 Any PHP engine can take part if its source is public under an OSI-approved licence and
 its build is reproducible. There is no minimum score.
 
-Today you can [propose your engine](../../issues/new?template=propose-engine.yml).
-Results can only be submitted once the harness is released, because it produces them.
+To join, [propose your engine](../../issues/new?template=propose-engine.yml), or open a pull request
+in the harness that adds it. Its results then arrive here with the next nightly run.
+
+## How results arrive
+
+Every day, the [`Collect`](.github/workflows/collect.yml) workflow downloads the results of Accord's latest
+nightly run. For each engine whose latest submission used another version of Accord or of php-src, it adds the
+new file to a pull request. Merging it publishes the results. A new version of an engine is also a new version
+of Accord, because Accord records which version of each engine it runs.
+
+The workflow needs the setting "Allow GitHub Actions to create and approve pull requests",
+under Settings > Actions > General, in the organization and in this repository.
 
 ## Are the tests up to date with PHP?
 

@@ -1,0 +1,82 @@
+# Collects the results of Accord's nightly run and opens a pull request that adds them.
+# The artifacts are public, so this needs no secret from the other repository.
+name: Collect
+on:
+  schedule:
+    - cron: "23 4 * * *" # Accord's nightly run starts at 01:17
+  workflow_dispatch:
+  pull_request: # tries everything except opening a pull request
+    paths:
+      - .github/workflows/collect.yml
+      - tools/collect.py
+permissions:
+  actions: write # start the checks on the new branch
+  contents: write
+  pull-requests: write
+concurrency:
+  group: collect-${{ github.event_name }}
+env:
+  GH_TOKEN: ${{ github.token }}
+  ACCORD: accord-conformance/accord
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install jsonschema==4.26.0
+      - name: Download the results of the latest finished run
+        id: download
+        shell: bash
+        run: |
+          # A run that found new failures is red, and its results count too.
+          run=$(gh api "repos/$ACCORD/actions/workflows/nightly.yml/runs?branch=main&status=completed&per_page=20" \
+            --jq '[.workflow_runs[] | select(.event != "pull_request" and .conclusion != "cancelled")][0].id // empty')
+          if [ -z "$run" ]; then
+            echo "Accord has no finished nightly run." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh api "repos/$ACCORD/actions/runs/$run/artifacts?per_page=100" \
+            --jq '.artifacts[] | select((.name | startswith("accord-")) and (.expired | not)) | "\(.id) \(.name)"' |
+          while read -r id name; do
+            mkdir -p "$RUNNER_TEMP/run/$name"
+            gh api "repos/$ACCORD/actions/artifacts/$id/zip" > "$RUNNER_TEMP/$name.zip"
+            unzip -q "$RUNNER_TEMP/$name.zip" -d "$RUNNER_TEMP/run/$name"
+          done
+          echo "url=https://github.com/$ACCORD/actions/runs/$run" >> "$GITHUB_OUTPUT"
+      - name: Add and check them
+        id: add
+        if: steps.download.outputs.url != ''
+        run: |
+          python tools/collect.py "$RUNNER_TEMP/run" > "$RUNNER_TEMP/summary.md"
+          if [ ! -s "$RUNNER_TEMP/summary.md" ]; then
+            echo "Nothing new: the latest submissions used the same versions." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          python tools/validate.py
+          echo "new=true" >> "$GITHUB_OUTPUT"
+      - name: Open or update the pull request
+        if: steps.add.outputs.new == 'true' && github.event_name != 'pull_request'
+        env:
+          RUN_URL: ${{ steps.download.outputs.url }}
+        run: |
+          branch=submissions/nightly
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add submissions
+          git commit -m "data: add nightly results"
+          # Results that were not merged yet are replaced by the newer ones.
+          git push --force origin "$branch"
+          printf '\nFrom [this nightly run](%s). Merging this publishes the results on the site.\n' "$RUN_URL" >> "$RUNNER_TEMP/summary.md"
+          number=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --body-file "$RUNNER_TEMP/summary.md"
+          else
+            gh pr create --base main --head "$branch" --title "data: add nightly results" --body-file "$RUNNER_TEMP/summary.md"
+          fi
+          # GitHub does not start the checks by itself for a branch pushed with this token.
+          gh workflow run validate.yml --ref "$branch"
