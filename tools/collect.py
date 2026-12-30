@@ -32,7 +32,9 @@ def collect(source, root=SUBMISSIONS):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, target)
         added.append((new, old))
-    return added
+    # The new run of the reference engine can change every score, so count again with all files in place.
+    scored = {s.path: s for s in load_submissions(root)} if added else {}
+    return [(scored[new.path], old and scored[old.path]) for new, old in added]
 
 
 def summary(added):

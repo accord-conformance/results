@@ -49,6 +49,18 @@ class Collect(unittest.TestCase):
             self.assertEqual(names, [f"example-a/2026030{d}T000000Z.json" for d in (1, 3, 4)])
 
 
+    def test_scores_use_the_new_zend_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for engine in ("example-a", "zend"):
+                data = submission(engine, AT, RELEASES[-1], .5)
+                data["results"] = [dict(data["results"][0], verdict="normative", status="skip")]
+                path = Path(tmp) / f"run/accord-{engine}/results.json"
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps(data))
+            added = collect(Path(tmp) / "run", Path(tmp) / "submissions")
+            self.assertEqual([new.score for new, _ in added], [(0, 0), (0, 0)])
+
+
 class Validate(unittest.TestCase):
     def run_check(self, change=lambda d: None, tag="php-8.6.1", name=None):
         data = submission("example-a", AT, next(r for r in RELEASES if r.tag == tag), .5)
@@ -129,6 +141,25 @@ class Pages(unittest.TestCase):
                 self.assertIn(f'href="#{anchor}"', page)
                 self.assertIn(f'id="{anchor}"', page)
             self.assertIn("template=propose-engine.yml", page)
+
+    def test_tests_that_zend_does_not_run_are_not_scored(self):
+        def run(engine, at, *statuses, tag=RELEASES[-1]):
+            d = submission(engine, at, tag, 1)
+            verdicts = ["normative"] * 5 + ["zend-artifact"]
+            d["results"] = [dict(r, verdict=v, status=s) for r, v, s in zip(d["results"], verdicts, statuses)]
+            return d
+        later = "2026-03-02T00:00:00Z"
+        site = self.site(
+            run("zend", AT, "skip", "skip", "skip", "skip", "skip", "skip"),
+            run("zend", later, "pass", "skip", "missing-capability", "xfail", "unsupported", "skip"),
+            run("example-a", AT, "skip", "pass", "fail", "pass", "pass", "pass"),
+            run("example-b", AT, "skip", "pass", "fail", "pass", "pass", "pass", tag=RELEASES[0]))
+        scores = {(s.engine, s.started_at): (s.score, s.left_out) for s in site.subs}
+        self.assertEqual(scores, {
+            ("zend", AT): ((0, 2), 3), ("zend", later): ((1, 2), 3),
+            ("example-a", AT): ((1, 2), 3),
+            ("example-b", AT): ((3, 5), 0)})  # No Zend run on that release.
+        self.assertIn("Not run by Zend, not scored", site.index())
 
     def test_score_and_escaping(self):
         d = submission("example-a", AT, RELEASES[-1], 1)
