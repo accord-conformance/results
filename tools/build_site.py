@@ -113,7 +113,7 @@ Engines are listed alphabetically. Accord publishes data and does not rank engin
             un = s.verdicts.get("unclassified", (0, 0))[1]
             summary.append([escape(s.engine), self.link(s, pct(p, t)), f"{p:,} of {t:,}",
                             s.php_src["tag"], lag_text(corpus_lag(self.releases, s.php_src["tag"], self.now)), f"{un:,}",
-                            *("{:,} of {:,}".format(*s.verdicts.get(v, (0, 0))) for v in EXCLUDED),
+                            f"{s.left_out:,}", *("{:,} of {:,}".format(*s.verdicts.get(v, (0, 0))) for v in EXCLUDED),
                             other or "none"])
         areas = sorted({a for s in self.current for a in s.areas})
         matrix = []
@@ -125,7 +125,7 @@ Engines are listed alphabetically. Accord publishes data and does not rank engin
             matrix.append(row)
         latest = ("<p>The latest submission of each engine.</p>"
                   + table(["Engine", "Score", "Passed", "php-src", "Behind newest release", "Scored but unclassified",
-                           "Zend artifact, not scored", "Implementation-defined, not scored",
+                           "Not run by Zend, not scored", "Zend artifact, not scored", "Implementation-defined, not scored",
                            "Scored tests not passed"], summary, "summary"))
         detail = ("<h2>By area</h2><p>Scored tests only. Each cell links to the run’s full JSON.</p>"
                   + table(["Area", *(escape(s.engine) for s in self.current)], matrix)
@@ -142,10 +142,10 @@ gets the same tests and the same rules, including Zend, the engine behind php.ne
 {latest}
 <h2 id="read">How to read the results</h2>
 <ul>
-<li><b>Score</b> is the share of scored tests that pass. Skipped and unsupported tests stay in the total, so skipping
-tests never raises a score.</li>
-<li><b>Even Zend does not reach 100%.</b> Some tests need an extension or a server that the test machine does not have,
-or a way of running PHP that Accord does not support yet. The last column of the table counts them.</li>
+<li><b>Score</b> is the share of scored tests that pass. A test that an engine skips but Zend runs
+stays in that engine’s total, so no other engine raises its score by skipping tests.</li>
+<li><b>Tests that Zend itself does not run are not scored</b>, for any engine. Most need Windows or a 32-bit system,
+some need another version of a library, and a few are marked in PHP as expected to fail.</li>
 <li><b>Some tests are shown but not scored.</b> They check Zend’s internals, such as exact memory use, or behaviour PHP
 leaves open. Tests nobody has classified yet are scored and also counted separately.</li>
 <li><b>Behind newest release</b> says how old the tests in a run are. Compare two engines only when they ran the same

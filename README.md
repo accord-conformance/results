@@ -59,6 +59,10 @@ A run on an older php-src release gets a warning, and the dashboard shows the ga
 - **Score**: tests with status `pass`, out of all tests whose verdict is
   `normative`, `disputed` or `unclassified`. Skipped, unsupported and
   missing-capability tests stay in the total and are broken down next to the score.
+- **Not run by Zend**: tests that Zend skips, whose extension Zend lacks, or that php-src expects
+  to fail (`skip`, `missing-capability` and `xfail`). They are not scored for any engine. The newest
+  Zend run on a php-src release decides this for all runs on that release, so older scores can
+  change when Zend runs more tests. Without a Zend run on that release, every test counts.
 - `zend-artifact` and `implementation-defined` tests are shown separately and not scored.
 - **Behind newest release**: how many stable php-src releases have a higher version
   than the one tested, and the days between the two release dates.

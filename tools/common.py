@@ -12,6 +12,10 @@ SUBMISSIONS = ROOT / "submissions"
 PHP_SRC = "https://github.com/php/php-src"
 SCORED = ("normative", "disputed", "unclassified")
 EXCLUDED = ("zend-artifact", "implementation-defined")
+# Tests with these statuses on the reference engine are not scored for any engine. "unsupported" is not
+# here: there it is Accord that cannot run the test.
+REFERENCE = "zend"
+NOT_RUN = ("skip", "missing-capability", "xfail")
 
 Release = namedtuple("Release", "version tag commit date")
 
@@ -83,7 +87,7 @@ def area_of(test):
 class Submission:
     """The counts and refs of one result file. The per-test data is not kept."""
 
-    def __init__(self, path, data, root=SUBMISSIONS):
+    def __init__(self, path, data, root=SUBMISSIONS, left_out=frozenset()):
         self.path = f"submissions/{Path(path).relative_to(root).as_posix()}"
         self.engine = data["engine"]["name"]
         self.version = data["engine"]["version"]
@@ -93,8 +97,11 @@ class Submission:
         self.community = data["corpus"].get("community")
         self.started_at = data["started_at"]
         self.time = parse_time(self.started_at)
-        self.verdicts, self.statuses, self.areas = {}, Counter(), {}
+        self.verdicts, self.statuses, self.areas, self.left_out = {}, Counter(), {}, 0
         for r in data["results"]:
+            if r["verdict"] in SCORED and r["test"] in left_out:
+                self.left_out += 1
+                continue
             passed = r["status"] == "pass"
             add(self.verdicts, r["verdict"], passed)
             if r["verdict"] in SCORED:
@@ -112,6 +119,20 @@ def add(table, key, passed):
     table[key] = (p + passed, t + 1)
 
 
+def not_run_by_reference(root=SUBMISSIONS):
+    """For each php-src tag, the tests that the newest run of the reference engine on it did not run.
+
+    The newest run counts for older runs too, so that scores on one release can be compared."""
+    tests = {}
+    for path in sorted((Path(root) / REFERENCE).glob("*.json")):  # The names are times.
+        data = json.loads(path.read_text())
+        tests[data["corpus"]["php-src"]["tag"]] = {r["test"] for r in data["results"] if r["status"] in NOT_RUN}
+    return tests
+
+
 def load_submissions(root=SUBMISSIONS):
-    subs = [Submission(p, json.loads(p.read_text()), root) for p in sorted(Path(root).glob("*/*.json"))]
+    left_out, subs = not_run_by_reference(root), []
+    for path in sorted(Path(root).glob("*/*.json")):
+        data = json.loads(path.read_text())
+        subs.append(Submission(path, data, root, left_out.get(data["corpus"]["php-src"]["tag"], frozenset())))
     return sorted(subs, key=lambda s: (s.engine, s.time))
